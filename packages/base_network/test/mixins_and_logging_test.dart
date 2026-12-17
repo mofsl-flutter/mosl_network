@@ -11,6 +11,7 @@ import 'package:base_network/models/api_enums.dart';
 import 'package:base_network/models/api_error.dart';
 import 'package:base_network/models/network_interceptor_model.dart';
 import 'package:dio/dio.dart';
+import 'package:dio_http2_adapter/dio_http2_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -162,6 +163,37 @@ void main() {
       expect(network.getHttpAdapter('example.com'), isNotNull);
       expect(network.ioHttpAdapter, isNotNull);
       expect(network.getHttp2Adapter, isNotNull);
+    });
+
+    test('discardCachedAdapters makes the next request use a new adapter', () {
+      final network = _NetworkHarness();
+
+      final first = network.getHttpAdapter('example.com');
+      network.getHttpAdapter('other.com');
+      expect(network.getHttpAdapter('example.com'), same(first));
+
+      expect(network.discardCachedAdapters(), 2);
+
+      final second = network.getHttpAdapter('example.com');
+      expect(second, isNot(same(first)));
+      expect(network.getHttpAdapter('example.com'), same(second));
+      expect(network.discardCachedAdapters(), 1);
+      expect(network.discardCachedAdapters(), 0);
+    });
+
+    test('discardCachedAdapters leaves the old adapter usable', () async {
+      final network = _NetworkHarness();
+      final old = network.getHttpAdapter('example.com') as Http2Adapter;
+
+      network.discardCachedAdapters();
+
+      // Not closed: a request already running on it is not cut off. A closed
+      // ConnectionManager would throw "Can't establish connection after
+      // [ConnectionManager] closed!" here instead of trying to connect.
+      final Object? error = await old.connectionManager
+          .getConnection(RequestOptions(baseUrl: 'https://127.0.0.1:9', path: '/'), const [])
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(error.toString(), isNot(contains('closed')));
     });
   });
 

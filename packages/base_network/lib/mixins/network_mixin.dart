@@ -29,6 +29,19 @@ mixin NetworkMixin {
     return _mapNetworkAdapter[hostName]!;
   }
 
+  /// Forgets every cached per-host adapter, so the next request to each host
+  /// opens a new connection instead of reusing one that may have gone stale
+  /// (for example after the app spent a long time in the background).
+  ///
+  /// The old adapters are not closed: a request already running on one keeps
+  /// it until it finishes, and the old connection then closes on its own
+  /// idle timeout. Returns how many adapters were dropped.
+  int discardCachedAdapters() {
+    final int count = _mapNetworkAdapter.length;
+    _mapNetworkAdapter.clear();
+    return count;
+  }
+
   HttpClientAdapter get getHttp2Adapter =>
       Http2Adapter(ConnectionManager(idleTimeout: _idealTimeOut),
           fallbackAdapter: ioHttpAdapter, onNotSupported: (
