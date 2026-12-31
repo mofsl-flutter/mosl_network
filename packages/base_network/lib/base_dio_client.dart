@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:base_network/helper/network_file_logger.dart';
 import 'package:base_network/helper/network_log_interceptor.dart';
+import 'package:base_network/helper/network_logging.dart';
 import 'package:base_network/mixins/auth_mixin.dart';
 import 'package:base_network/mixins/misc_mixin.dart';
 import 'package:base_network/models/api_enums.dart';
@@ -15,14 +19,30 @@ import 'package:datadog_dio/datadog_dio.dart';
 import 'package:datadog_flutter_plugin/datadog_flutter_plugin.dart';
 import 'mixins/network_mixin.dart';
 
-abstract class BaseDioClient with NetworkMixin, AuthMixin, MiscMixin {
-  BaseDioClient() {
-    final List<Interceptor> interceptorList = [
-      NetworkLoggerInterceptor(),
+/// The interceptors every client starts with.
+///
+/// The network logger (the in-memory call list and the `network_logs` file) is
+/// only there when [logNetwork] is true, which it is in debug builds. In a release
+/// build it would write every API call into a folder the user can open.
+@visibleForTesting
+List<Interceptor> baseInterceptorsFor({required final bool logNetwork}) => <Interceptor>[
+      if (logNetwork) NetworkLoggerInterceptor(),
       DioFirebasePerformanceInterceptor(
         requestUrlBuilder: (RequestOptions options) => options.uri.toString(),
       ),
     ];
+
+abstract class BaseDioClient with NetworkMixin, AuthMixin, MiscMixin {
+  BaseDioClient() {
+    final List<Interceptor> interceptorList = baseInterceptorsFor(logNetwork: NetworkLogging.enabled);
+    if (!NetworkLogging.enabled) {
+      // A release build writes no network log, and a folder an older build left in
+      // the documents folder must not stay on the device. The host app normally
+      // cleans it at startup (FileLogger().initialize()); this covers an app that
+      // never calls that. Cheap after the first time, and it never throws: a
+      // client has to be built whether or not the folder could be deleted.
+      unawaited(FileLogger().initialize().catchError((final Object _) {}));
+    }
     if (_isDebug) {
       interceptorList.addAll([
         LogInterceptor(
@@ -56,6 +76,11 @@ abstract class BaseDioClient with NetworkMixin, AuthMixin, MiscMixin {
 
   late final Dio _dio;
   final bool _isDebug = kDebugMode;
+
+  /// Test-only: the interceptors this client's Dio holds, to check which ones a
+  /// build mode attaches.
+  @visibleForTesting
+  List<Interceptor> get interceptorsForTesting => List<Interceptor>.unmodifiable(_dio.interceptors);
 
   void addBaseInterceptors(final List<Interceptor> listInterceptors,
       [final bool shouldClear = true]) {
