@@ -2,9 +2,15 @@ import 'dart:async';
 
 import 'package:base_network/base_dio_client.dart';
 import 'package:base_network/helper/network_file_logger.dart';
+import 'package:base_network/helper/network_logging.dart';
 import 'package:base_network/models/network_interceptor_model.dart';
 import 'package:dio/dio.dart';
 
+/// Keeps every call in [networkLogs] and appends it to the `network_logs` file.
+///
+/// Only while [NetworkLogging.enabled], that is in debug builds. Otherwise it
+/// passes every call straight through and records nothing, even if some other
+/// package attaches it, so a release build never fills the list or the file.
 class NetworkLoggerInterceptor extends Interceptor {
   static final NetworkLoggerInterceptor _instance = NetworkLoggerInterceptor._internal();
   factory NetworkLoggerInterceptor() => _instance;
@@ -15,19 +21,19 @@ class NetworkLoggerInterceptor extends Interceptor {
 
   @override
   void onRequest(final RequestOptions options, final RequestInterceptorHandler handler) {
-    _startTimes[options.hashCode] = DateTime.now();
+    if (NetworkLogging.enabled) _startTimes[options.hashCode] = DateTime.now();
     handler.next(options);
   }
 
   @override
   void onResponse(final Response<dynamic> response, final ResponseInterceptorHandler handler) {
-    _logResponse(response);
+    if (NetworkLogging.enabled) _logResponse(response);
     handler.next(response);
   }
 
   @override
   void onError(final DioException err, final ErrorInterceptorHandler handler) {
-    if (err.response != null) {
+    if (NetworkLogging.enabled && err.response != null) {
       _logResponse(err.response!);
     }
     handler.next(err);
